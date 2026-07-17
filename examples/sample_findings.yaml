@@ -1,0 +1,95 @@
+engagement:
+  client_name: "Acme Corp"
+  project_name: "External Web Application Penetration Test"
+  tester_name: "Antonio Matheus Feitosa Monteiro"
+  tester_title: "Penetration Tester (OSCP)"
+  start_date: "2026-07-01"
+  end_date: "2026-07-10"
+  report_date: "2026-07-14"
+  scope:
+    - "https://app.acmecorp.example (production web application)"
+    - "10.10.20.0/24 (internal staging network, VPN access provided)"
+  methodology: >
+    Assessment performed following a black-box to grey-box methodology,
+    aligned with OWASP Testing Guide v4 and PTES. Phases: reconnaissance,
+    enumeration, vulnerability identification, exploitation, and
+    post-exploitation / lateral movement analysis where in-scope.
+
+findings:
+  - id: "F-01"
+    title: "SQL Injection in /api/v1/invoices?client_id"
+    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    affected_assets:
+      - "https://app.acmecorp.example/api/v1/invoices"
+    description: >
+      The `client_id` parameter is concatenated directly into a SQL query
+      without parameterization, allowing boolean-based and time-based
+      blind SQL injection. Confirmed via response-time deltas using
+      `SLEEP()` payloads and boolean conditionals (`AND 1=1` vs `AND 1=2`).
+    impact: >
+      Full read access to the underlying database was demonstrated,
+      including the `users` table (containing password hashes) and
+      `invoices` table (containing other clients' billing data),
+      representing a complete breach of data confidentiality and
+      potential regulatory exposure (LGPD/GDPR).
+    evidence: |
+      GET /api/v1/invoices?client_id=1 AND SLEEP(5)-- -
+      Response time: 5.02s (baseline: 0.08s)
+
+      GET /api/v1/invoices?client_id=1 UNION SELECT username,password,3,4 FROM users-- -
+      Response: 200 OK, leaked username/password hash columns
+    remediation: >
+      Replace dynamic SQL string concatenation with parameterized
+      queries / prepared statements across all data-access layers.
+      Apply least-privilege to the database service account and enable
+      a WAF rule set as a compensating control while the fix is deployed.
+    references:
+      - "https://owasp.org/www-community/attacks/SQL_Injection"
+      - "https://cwe.mitre.org/data/definitions/89.html"
+    status: "Open"
+
+  - id: "F-02"
+    title: "Broken Access Control - IDOR on invoice download endpoint"
+    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"
+    affected_assets:
+      - "https://app.acmecorp.example/invoices/{id}/download"
+    description: >
+      Any authenticated user can retrieve any other client's invoice PDF
+      by incrementing the numeric `id` in the download URL. No
+      ownership check is performed server-side.
+    impact: >
+      Exposure of other clients' billing information, including
+      company names, amounts, and line-item descriptions.
+    evidence: |
+      Authenticated as user A (client_id=104), requested:
+      GET /invoices/9981/download -> 200 OK, PDF belongs to client_id=217
+    remediation: >
+      Enforce server-side authorization checks confirming the
+      requesting user owns the requested invoice before returning it.
+      Consider switching to non-sequential (UUID) invoice identifiers
+      as defense in depth.
+    references:
+      - "https://cwe.mitre.org/data/definitions/639.html"
+    status: "Open"
+
+  - id: "F-03"
+    title: "Missing rate limiting on authentication endpoint"
+    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+    affected_assets:
+      - "https://app.acmecorp.example/api/v1/login"
+    description: >
+      The login endpoint does not enforce rate limiting or account
+      lockout, allowing unlimited authentication attempts.
+    impact: >
+      Facilitates credential stuffing and brute-force attacks against
+      user accounts using previously breached credential lists.
+    evidence: |
+      1000 requests sent via Hydra in 4m12s, no 429/lockout response
+      observed; only application-layer "invalid credentials" returned.
+    remediation: >
+      Implement rate limiting (e.g. progressive delays) and account
+      lockout / CAPTCHA after a defined threshold of failed attempts.
+      Consider enforcing MFA for all accounts.
+    references:
+      - "https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks"
+    status: "Open"
