@@ -1,71 +1,42 @@
-"""
-Builds a professional pentest report as a .docx file, built directly
-from the Engagement object (not converted from Markdown) so that
-formatting -- severity color-coding, tables, monospace evidence blocks --
-is controlled precisely rather than approximated by a converter.
-"""
+"""Word (.docx) report renderer."""
 
 from __future__ import annotations
 
 from docx import Document
-from docx.shared import Pt, RGBColor, Cm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
+from docx.shared import Pt
 
+from .legal import FRAMEWORK_LABELS, LEGAL_DISCLAIMER, NOTIFICATION_NOTE, LegalAppendix, build_legal_appendix
 from .models import Engagement, Finding
+from .report_md import _executive_summary_text, SEVERITY_ORDER
 
 SEVERITY_COLORS = {
-    "Critical": RGBColor(0x8B, 0x00, 0x00),
-    "High": RGBColor(0xC0, 0x39, 0x2B),
-    "Medium": RGBColor(0xB9, 0x77, 0x0E),
-    "Low": RGBColor(0x1E, 0x8B, 0x3D),
-    "None": RGBColor(0x55, 0x55, 0x55),
+    "Critical": "C00000",
+    "High": "E36C09",
+    "Medium": "FFC000",
+    "Low": "92D050",
+    "None": "D9D9D9",
 }
 
 
-def _shade_cell(cell, hex_color: str):
+def _shade_cell(cell, hex_color: str) -> None:
     shd = OxmlElement("w:shd")
     shd.set(qn("w:fill"), hex_color)
     cell._tc.get_or_add_tcPr().append(shd)
 
 
-def _set_base_style(doc: Document):
-    style = doc.styles["Normal"]
-    style.font.name = "Calibri"
-    style.font.size = Pt(11)
-    section = doc.sections[0]
-    section.left_margin = Cm(2.5)
-    section.right_margin = Cm(2.5)
-    section.top_margin = Cm(2.5)
-    section.bottom_margin = Cm(2.5)
+def _add_heading(doc: Document, text: str, level: int = 1):
+    return doc.add_heading(text, level=level)
 
 
-def _add_heading(doc, text, level=1):
-    h = doc.add_heading(text, level=level)
-    for run in h.runs:
-        run.font.color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
-    return h
-
-
-def _add_kv_table(doc, rows):
-    table = doc.add_table(rows=0, cols=2)
-    table.style = "Light Grid Accent 1"
-    for key, value in rows:
-        row = table.add_row().cells
-        row[0].text = key
-        row[0].paragraphs[0].runs[0].font.bold = True
-        row[1].text = str(value)
-    doc.add_paragraph()
-
-
-def _add_findings_summary_table(doc, findings):
+def _add_findings_summary_table(doc: Document, findings) -> None:
     table = doc.add_table(rows=1, cols=5)
     table.style = "Light Grid Accent 1"
     hdr = table.rows[0].cells
-    for i, label in enumerate(["ID", "Title", "Severity", "CVSS", "Status"]):
-        hdr[i].text = label
-        hdr[i].paragraphs[0].runs[0].font.bold = True
+    for i, h in enumerate(["ID", "Title", "Severity", "CVSS", "Status"]):
+        hdr[i].text = h
 
     for f in findings:
         row = table.add_row().cells
@@ -74,40 +45,20 @@ def _add_findings_summary_table(doc, findings):
         row[2].text = f.severity
         row[3].text = str(f.score)
         row[4].text = f.status
-        color = SEVERITY_COLORS.get(f.severity)
-        if color:
-            row[2].paragraphs[0].runs[0].font.color.rgb = color
-            row[2].paragraphs[0].runs[0].font.bold = True
-    doc.add_paragraph()
+        _shade_cell(row[2], SEVERITY_COLORS.get(f.severity, "FFFFFF"))
 
 
-def _add_evidence_block(doc, text: str):
-    p = doc.add_paragraph()
-    p.paragraph_format.left_indent = Cm(0.5)
-    run = p.add_run(text)
-    run.font.name = "Consolas"
-    run.font.size = Pt(9)
-    # Shade the paragraph lightly to visually set it apart as a code block.
-    pPr = p._p.get_or_add_pPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:fill"), "F2F2F2")
-    pPr.append(shd)
-
-
-def _add_finding(doc, f: Finding, index: int):
+def _add_finding(doc: Document, f: Finding, index: int) -> None:
     cvss = f.cvss()
-    _add_heading(doc, f"{index}. [{f.id}] {f.title}", level=2)
+    _add_heading(doc, f"{index}.{f.id} — {f.title} ({f.severity}, CVSS {cvss.base_score})", level=2)
 
-    _add_kv_table(
-        doc,
-        [
-            ("Severity", f.severity),
-            ("CVSS 3.1 Score", cvss.base_score),
-            ("CVSS Vector", cvss.vector),
-            ("Status", f.status),
-            ("Affected assets", ", ".join(f.affected_assets) or "Not specified"),
-        ],
-    )
+    assets = ", ".join(f.affected_assets) if f.affected_assets else "Not specified"
+    tags = ", ".join(f.data_exposed) if f.data_exposed else "None"
+
+    meta = doc.add_paragraph()
+    meta.add_run(f"Status: {f.status}   |   Affected assets: {assets}\n").bold = False
+    meta.add_run(f"CVSS vector: {cvss.vector}\n").italic = True
+    meta.add_run(f"Personal-data categories declared: {tags}").italic = True
 
     doc.add_heading("Description", level=3)
     doc.add_paragraph(f.description)
@@ -116,74 +67,64 @@ def _add_finding(doc, f: Finding, index: int):
     doc.add_paragraph(f.impact or "Not specified.")
 
     doc.add_heading("Evidence", level=3)
-    if f.evidence:
-        _add_evidence_block(doc, f.evidence)
-    else:
-        doc.add_paragraph("No evidence attached.")
+    p = doc.add_paragraph(f.evidence or "Not provided.")
+    for run in p.runs:
+        run.font.name = "Consolas"
+        run.font.size = Pt(9)
 
     doc.add_heading("Remediation", level=3)
     doc.add_paragraph(f.remediation or "Not specified.")
 
+    doc.add_heading("References", level=3)
     if f.references:
-        doc.add_heading("References", level=3)
         for r in f.references:
             doc.add_paragraph(r, style="List Bullet")
+    else:
+        doc.add_paragraph("None provided.")
 
-    doc.add_paragraph()
 
+def _add_legal_appendix(doc: Document, appendix: LegalAppendix) -> None:
+    if not appendix.applicable:
+        return
 
-def _executive_summary_text(eng: Engagement) -> str:
-    counts = eng.severity_counts()
-    total = sum(counts.values())
-    critical, high = counts["Critical"], counts["High"]
-
-    if total == 0:
-        return "No findings were identified during this assessment."
-    if critical and high:
-        return (
-            f"This assessment identified {total} finding(s), including "
-            f"{critical} Critical and {high} High severity issue(s) that pose "
-            "immediate risk and warrant prioritized remediation."
-        )
-    if critical:
-        return (
-            f"This assessment identified {total} finding(s), including "
-            f"{critical} Critical severity issue(s) that pose immediate risk "
-            "and warrant prioritized remediation."
-        )
-    if high:
-        return (
-            f"This assessment identified {total} finding(s), including "
-            f"{high} High severity issue(s). No Critical-severity findings "
-            "were identified, but the High-severity issues should be "
-            "remediated as a priority."
-        )
-    return (
-        f"This assessment identified {total} finding(s), all rated Medium "
-        "severity or below. No Critical or High severity issues were "
-        "identified during this engagement."
+    _add_heading(doc, "7. Legal & Regulatory Considerations", level=1)
+    doc.add_paragraph(
+        "The following findings declared exposure of personal-data "
+        "categories, which may engage the data-protection frameworks "
+        "below:"
     )
+    for cat, ids in sorted(appendix.findings_by_category.items()):
+        if ids:
+            doc.add_paragraph(f"{cat}: {', '.join(ids)}", style="List Bullet")
+
+    for j, notes in appendix.jurisdiction_notes.items():
+        if not notes:
+            continue
+        _add_heading(doc, FRAMEWORK_LABELS[j], level=2)
+        for note in notes:
+            doc.add_paragraph(note, style="List Bullet")
+
+    if appendix.notification_flag:
+        _add_heading(doc, "Possible notification duty", level=2)
+        p = doc.add_paragraph(NOTIFICATION_NOTE)
+        p.runs[0].bold = True
+
+    disclaimer = doc.add_paragraph()
+    run = disclaimer.add_run(LEGAL_DISCLAIMER)
+    run.italic = True
 
 
 def build_docx(eng: Engagement, output_path: str) -> None:
     doc = Document()
-    _set_base_style(doc)
 
-    title = doc.add_heading("Penetration Test Report", level=0)
-    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title = doc.add_heading(f"Penetration Test Report — {eng.project_name}", level=0)
+    title.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
-    _add_kv_table(
-        doc,
-        [
-            ("Client", eng.client_name),
-            ("Project", eng.project_name),
-            ("Engagement window", f"{eng.start_date} – {eng.end_date}"),
-            ("Report date", eng.report_date or eng.end_date),
-            ("Prepared by", f"{eng.tester_name}, {eng.tester_title}"),
-        ],
-    )
-
-    doc.add_page_break()
+    p = doc.add_paragraph()
+    p.add_run(f"Client: {eng.client_name}\n").bold = True
+    p.add_run(f"Tester: {eng.tester_name} ({eng.tester_title})\n")
+    p.add_run(f"Engagement window: {eng.start_date} to {eng.end_date}\n")
+    p.add_run(f"Report date: {eng.report_date or eng.end_date}")
 
     _add_heading(doc, "1. Executive Summary", level=1)
     doc.add_paragraph(_executive_summary_text(eng))
@@ -213,5 +154,7 @@ def build_docx(eng: Engagement, output_path: str) -> None:
         "introduced after the assessment date. All CVSS 3.1 base scores "
         "were calculated from the vector strings recorded per finding."
     )
+
+    _add_legal_appendix(doc, build_legal_appendix(eng))
 
     doc.save(output_path)

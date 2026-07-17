@@ -1,95 +1,101 @@
 engagement:
   client_name: "Acme Corp"
-  project_name: "External Web Application Penetration Test"
-  tester_name: "Antonio Matheus Feitosa Monteiro"
-  tester_title: "Penetration Tester (OSCP)"
-  start_date: "2026-07-01"
-  end_date: "2026-07-10"
-  report_date: "2026-07-14"
+  project_name: "External & Internal Network Penetration Test"
+  tester_name: "Antônio Matheus Feitosa Monteiro"
+  tester_title: "Penetration Tester, OSCP"
+  start_date: "2026-06-15"
+  end_date: "2026-06-26"
+  report_date: "2026-07-01"
   scope:
-    - "https://app.acmecorp.example (production web application)"
-    - "10.10.20.0/24 (internal staging network, VPN access provided)"
+    - "External: 203.0.113.0/24"
+    - "Internal: 172.16.5.0/24 (INLANEFREIGHT.LOCAL domain)"
+    - "Web application: https://portal.acme-corp.example"
   methodology: >
-    Assessment performed following a black-box to grey-box methodology,
-    aligned with OWASP Testing Guide v4 and PTES. Phases: reconnaissance,
-    enumeration, vulnerability identification, exploitation, and
-    post-exploitation / lateral movement analysis where in-scope.
+    Assessment conducted per a PTES-aligned methodology: reconnaissance,
+    scanning and enumeration, exploitation, post-exploitation and lateral
+    movement, and reporting. Active Directory attack paths were evaluated
+    using BloodHound; the web application was tested per the OWASP Testing
+    Guide.
+  # Which regulatory frameworks the closing legal appendix should discuss.
+  # Defaults to [br, eu, us] if omitted -- restrict this list for engagements
+  # scoped to a single jurisdiction.
+  jurisdictions:
+    - br
+    - eu
+    - us
 
 findings:
   - id: "F-01"
-    title: "SQL Injection in /api/v1/invoices?client_id"
-    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    title: "Domain Compromise via Kerberoasting and DCSync"
+    cvss_vector: "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H"
     affected_assets:
-      - "https://app.acmecorp.example/api/v1/invoices"
+      - "DC01.inlanefreight.local"
     description: >
-      The `client_id` parameter is concatenated directly into a SQL query
-      without parameterization, allowing boolean-based and time-based
-      blind SQL injection. Confirmed via response-time deltas using
-      `SLEEP()` payloads and boolean conditionals (`AND 1=1` vs `AND 1=2`).
+      A service account with a weak password was kerberoastable and its
+      TGS ticket was cracked offline. The compromised account held DCSync
+      rights, allowing a full NTDS.dit dump and domain compromise.
     impact: >
-      Full read access to the underlying database was demonstrated,
-      including the `users` table (containing password hashes) and
-      `invoices` table (containing other clients' billing data),
-      representing a complete breach of data confidentiality and
-      potential regulatory exposure (LGPD/GDPR).
+      Full compromise of the Active Directory domain, including the
+      customer database that HR and Finance store on file shares
+      accessible to Domain Users, and the credential store used to
+      authenticate to the billing platform.
     evidence: |
-      GET /api/v1/invoices?client_id=1 AND SLEEP(5)-- -
-      Response time: 5.02s (baseline: 0.08s)
-
-      GET /api/v1/invoices?client_id=1 UNION SELECT username,password,3,4 FROM users-- -
-      Response: 200 OK, leaked username/password hash columns
+      $ GetUserSPNs.py inlanefreight.local/asmith:Welcome1 -dc-ip 172.16.5.5 -request
+      $ hashcat -m 13100 tgs_hashes.txt rockyou.txt
+      $ secretsdump.py inlanefreight.local/svc_reporting@172.16.5.5 -just-dc-ntlm
     remediation: >
-      Replace dynamic SQL string concatenation with parameterized
-      queries / prepared statements across all data-access layers.
-      Apply least-privilege to the database service account and enable
-      a WAF rule set as a compensating control while the fix is deployed.
+      Rotate all service account passwords to 25+ character random
+      strings, enforce gMSA where feasible, and restrict DCSync rights
+      (GetChanges/GetChangesAll) to Domain Controllers and Tier-0 accounts
+      only.
     references:
-      - "https://owasp.org/www-community/attacks/SQL_Injection"
-      - "https://cwe.mitre.org/data/definitions/89.html"
+      - "https://attack.mitre.org/techniques/T1558/003/"
     status: "Open"
+    data_exposed:
+      - pii
+      - credentials
+      - financial
 
   - id: "F-02"
-    title: "Broken Access Control - IDOR on invoice download endpoint"
-    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"
+    title: "Unauthenticated Access to Patient Records API"
+    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
     affected_assets:
-      - "https://app.acmecorp.example/invoices/{id}/download"
+      - "https://portal.acme-corp.example/api/v1/records"
     description: >
-      Any authenticated user can retrieve any other client's invoice PDF
-      by incrementing the numeric `id` in the download URL. No
-      ownership check is performed server-side.
+      The /api/v1/records endpoint returns patient health records for any
+      numeric ID without requiring authentication, enabling sequential
+      enumeration of the entire dataset.
     impact: >
-      Exposure of other clients' billing information, including
-      company names, amounts, and line-item descriptions.
+      Bulk exfiltration of patient health records, including diagnosis
+      codes and treatment notes, without leaving an authenticated trail.
     evidence: |
-      Authenticated as user A (client_id=104), requested:
-      GET /invoices/9981/download -> 200 OK, PDF belongs to client_id=217
+      $ for i in $(seq 1 20); do curl -s https://portal.acme-corp.example/api/v1/records/$i; done
     remediation: >
-      Enforce server-side authorization checks confirming the
-      requesting user owns the requested invoice before returning it.
-      Consider switching to non-sequential (UUID) invoice identifiers
-      as defense in depth.
+      Require authentication and per-record authorization (object-level
+      access control) on every endpoint under /api/v1/records; add rate
+      limiting and anomaly detection for sequential ID access.
     references:
-      - "https://cwe.mitre.org/data/definitions/639.html"
+      - "https://owasp.org/www-project-api-security/"
     status: "Open"
+    data_exposed:
+      - pii
+      - health
 
   - id: "F-03"
-    title: "Missing rate limiting on authentication endpoint"
+    title: "Verbose Error Messages Disclose Internal Framework Version"
     cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
     affected_assets:
-      - "https://app.acmecorp.example/api/v1/login"
+      - "https://portal.acme-corp.example"
     description: >
-      The login endpoint does not enforce rate limiting or account
-      lockout, allowing unlimited authentication attempts.
+      Unhandled exceptions return a full stack trace including the
+      framework version and internal file paths.
     impact: >
-      Facilitates credential stuffing and brute-force attacks against
-      user accounts using previously breached credential lists.
+      Minor information disclosure that assists an attacker in
+      fingerprinting the technology stack for further targeted attacks.
     evidence: |
-      1000 requests sent via Hydra in 4m12s, no 429/lockout response
-      observed; only application-layer "invalid credentials" returned.
+      $ curl -s "https://portal.acme-corp.example/search?q='" | head -30
     remediation: >
-      Implement rate limiting (e.g. progressive delays) and account
-      lockout / CAPTCHA after a defined threshold of failed attempts.
-      Consider enforcing MFA for all accounts.
-    references:
-      - "https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks"
+      Disable debug mode in production and return generic error pages to
+      end users while logging full details server-side only.
+    references: []
     status: "Open"

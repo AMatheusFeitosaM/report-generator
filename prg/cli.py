@@ -21,7 +21,9 @@ def main(argv=None) -> int:
         prog="prg",
         description="Generates professional penetration test reports "
         "(Markdown and/or Word) from a structured YAML findings file, "
-        "with automatic CVSS 3.1 base score calculation.",
+        "with automatic CVSS 3.1 base score calculation and an optional "
+        "legal/regulatory appendix (LGPD, GDPR, US frameworks) when "
+        "findings declare personal-data exposure.",
     )
     parser.add_argument(
         "--input", "-i", required=True, help="Path to the findings YAML file."
@@ -44,27 +46,27 @@ def main(argv=None) -> int:
     invalid = formats - {"md", "docx"}
     if invalid:
         print(f"Formato(s) inválido(s): {', '.join(invalid)}. Use md e/ou docx.", file=sys.stderr)
-        return 2
+        return 1
 
     try:
-        engagement = load_engagement(args.input)
-    except Exception as exc:  # noqa: BLE001 - surface a clean CLI error
-        print(f"Erro ao carregar '{args.input}': {exc}", file=sys.stderr)
-        return 1
+        eng = load_engagement(args.input)
+    except Exception as e:  # noqa: BLE001 - surface a clean CLI error
+        print(f"Erro ao carregar '{args.input}': {e}", file=sys.stderr)
+        return 2
 
     output_base = Path(args.output)
 
     if "md" in formats:
         md_path = output_base.with_suffix(".md")
-        md_path.write_text(build_markdown(engagement), encoding="utf-8")
+        md_path.write_text(build_markdown(eng), encoding="utf-8")
         print(f"Relatório Markdown gerado: {md_path}")
 
     if "docx" in formats:
         docx_path = output_base.with_suffix(".docx")
-        build_docx(engagement, str(docx_path))
+        build_docx(eng, str(docx_path))
         print(f"Relatório Word gerado: {docx_path}")
 
-    counts = engagement.severity_counts()
+    counts = eng.severity_counts()
     total = sum(counts.values())
     summary = " · ".join(f"{k}: {v}" for k, v in counts.items() if v > 0)
     print(f"\n{total} finding(s) processado(s) — {summary}")

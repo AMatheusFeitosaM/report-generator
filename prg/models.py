@@ -11,6 +11,20 @@ from typing import List, Optional
 
 from .cvss import calculate, CvssResult
 
+# Recognized personal-data categories a finding can be tagged with.
+# These feed the legal/regulatory appendix (see prg/legal.py). Keeping
+# this as a flat, explicit list -- rather than free text -- is what lets
+# the legal module reason about which frameworks are potentially engaged.
+KNOWN_DATA_CATEGORIES = {
+    "pii",
+    "credentials",
+    "financial",
+    "health",
+    "biometric",
+    "children",
+    "location",
+}
+
 
 @dataclass
 class Finding:
@@ -24,6 +38,7 @@ class Finding:
     remediation: str = ""
     references: List[str] = field(default_factory=list)
     status: str = "Open"  # Open, Remediated, Accepted Risk, False Positive
+    data_exposed: List[str] = field(default_factory=list)
 
     _cvss: Optional[CvssResult] = field(default=None, repr=False, compare=False)
 
@@ -49,6 +64,16 @@ class Finding:
                 f"Finding '{data.get('id', '?')}' está sem campos obrigatórios: "
                 f"{', '.join(missing)}"
             )
+
+        data_exposed = [str(d).lower() for d in (data.get("data_exposed") or [])]
+        unknown = [d for d in data_exposed if d not in KNOWN_DATA_CATEGORIES]
+        if unknown:
+            raise ValueError(
+                f"Finding '{data['id']}' usa categoria(s) de dado desconhecida(s) em "
+                f"'data_exposed': {', '.join(unknown)}. Válidas: "
+                f"{', '.join(sorted(KNOWN_DATA_CATEGORIES))}"
+            )
+
         return cls(
             id=str(data["id"]),
             title=data["title"],
@@ -60,6 +85,7 @@ class Finding:
             remediation=data.get("remediation", ""),
             references=data.get("references", []) or [],
             status=data.get("status", "Open"),
+            data_exposed=data_exposed,
         )
 
 
@@ -75,6 +101,11 @@ class Engagement:
     findings: List[Finding]
     tester_title: str = "Penetration Tester"
     report_date: Optional[str] = None
+    # Jurisdictions the legal/regulatory appendix should consider.
+    # Defaults to all three since that's the tool's most common use case
+    # (Brazilian tester, clients with EU/US exposure). Restrict via YAML
+    # if an engagement is scoped to a single jurisdiction.
+    jurisdictions: List[str] = field(default_factory=lambda: ["br", "eu", "us"])
 
     @classmethod
     def from_dict(cls, data: dict) -> "Engagement":
@@ -88,6 +119,11 @@ class Engagement:
         findings = [Finding.from_dict(f) for f in data.get("findings", [])]
         if not findings:
             raise ValueError("O arquivo de input não contém nenhum finding.")
+
+        jurisdictions = meta.get("jurisdictions")
+        if jurisdictions:
+            jurisdictions = [str(j).lower() for j in jurisdictions]
+
         return cls(
             client_name=meta["client_name"],
             project_name=meta["project_name"],
@@ -99,6 +135,7 @@ class Engagement:
             methodology=meta.get("methodology", ""),
             report_date=meta.get("report_date"),
             findings=findings,
+            jurisdictions=jurisdictions or ["br", "eu", "us"],
         )
 
     def findings_sorted(self) -> List[Finding]:
@@ -110,3 +147,10 @@ class Engagement:
         for f in self.findings:
             counts[f.severity] += 1
         return counts
+
+    def data_categories_present(self) -> List[str]:
+        """Union of all data_exposed tags across findings, sorted for determinism."""
+        cats = set()
+        for f in self.findings:
+            cats.update(f.data_exposed)
+        return sorted(cats)
