@@ -1,101 +1,86 @@
+# Entirely fictional engagement. No real client, system or result.
 engagement:
-  client_name: "Acme Corp"
-  project_name: "External & Internal Network Penetration Test"
+  client_name: "Example Family Clinic (fictional)"
+  project_name: "Security Control Testing, Patient Portal and Internal Network"
   tester_name: "Antônio Matheus Feitosa Monteiro"
   tester_title: "Penetration Tester, OSCP"
   start_date: "2026-06-15"
   end_date: "2026-06-26"
   report_date: "2026-07-01"
   scope:
-    - "External: 203.0.113.0/24"
-    - "Internal: 172.16.5.0/24 (INLANEFREIGHT.LOCAL domain)"
-    - "Web application: https://portal.acme-corp.example"
+    - "Patient portal: https://portal.clinic.example"
+    - "Internal network: 192.0.2.0/24"
   methodology: >
-    Assessment conducted per a PTES-aligned methodology: reconnaissance,
-    scanning and enumeration, exploitation, post-exploitation and lateral
-    movement, and reporting. Active Directory attack paths were evaluated
-    using BloodHound; the web application was tested per the OWASP Testing
-    Guide.
-  # Which regulatory frameworks the closing legal appendix should discuss.
-  # Defaults to [br, eu, us] if omitted -- restrict this list for engagements
-  # scoped to a single jurisdiction.
-  jurisdictions:
-    - br
-    - eu
-    - us
+    Reconnaissance, enumeration, exploitation, post-exploitation and
+    reporting, aligned with PTES. The web application was tested per the
+    OWASP Web Security Testing Guide.
+  # Any of: hipaa, glba, nydfs. Declare only what the client confirmed.
+  regulations: [hipaa]
+  regulations_basis: "Client stated in the scoping form that it is a HIPAA covered entity."
+  # Small-entity exemptions claimed by the client. Only glba and nydfs have one.
+  exemptions: []
+
+# Deliberate tests of controls, including those that passed.
+controls_tested:
+  - control: access_control
+    test: "Requested patient records by sequential ID without a session."
+    result: ineffective
+    evidence: "Records returned for 20 of 20 IDs. See F-01."
+  - control: authentication
+    test: "Attempted sign-in to the VPN with a valid password and no second factor."
+    result: effective
+    evidence: "Access denied in 5 of 5 attempts; MFA prompt enforced."
+  - control: logging_monitoring
+    test: "Checked whether the F-01 requests appeared in portal audit logs."
+    result: partially_effective
+    evidence: "Requests logged with source IP, but not the record accessed. See F-02."
 
 findings:
   - id: "F-01"
-    title: "Domain Compromise via Kerberoasting and DCSync"
-    cvss_vector: "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H"
-    affected_assets:
-      - "DC01.inlanefreight.local"
-    description: >
-      A service account with a weak password was kerberoastable and its
-      TGS ticket was cracked offline. The compromised account held DCSync
-      rights, allowing a full NTDS.dit dump and domain compromise.
-    impact: >
-      Full compromise of the Active Directory domain, including the
-      customer database that HR and Finance store on file shares
-      accessible to Domain Users, and the credential store used to
-      authenticate to the billing platform.
-    evidence: |
-      $ GetUserSPNs.py inlanefreight.local/asmith:Welcome1 -dc-ip 172.16.5.5 -request
-      $ hashcat -m 13100 tgs_hashes.txt rockyou.txt
-      $ secretsdump.py inlanefreight.local/svc_reporting@172.16.5.5 -just-dc-ntlm
-    remediation: >
-      Rotate all service account passwords to 25+ character random
-      strings, enforce gMSA where feasible, and restrict DCSync rights
-      (GetChanges/GetChangesAll) to Domain Controllers and Tier-0 accounts
-      only.
-    references:
-      - "https://attack.mitre.org/techniques/T1558/003/"
-    status: "Open"
-    data_exposed:
-      - pii
-      - credentials
-      - financial
-
-  - id: "F-02"
     title: "Unauthenticated Access to Patient Records API"
     cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
-    affected_assets:
-      - "https://portal.acme-corp.example/api/v1/records"
+    affected_assets: ["https://portal.clinic.example/api/v1/records"]
     description: >
-      The /api/v1/records endpoint returns patient health records for any
-      numeric ID without requiring authentication, enabling sequential
-      enumeration of the entire dataset.
+      The endpoint returns a patient record for any numeric ID without
+      requiring authentication, which allows enumeration of the dataset.
     impact: >
-      Bulk exfiltration of patient health records, including diagnosis
-      codes and treatment notes, without leaving an authenticated trail.
+      Anyone on the internet could read patient records, including diagnosis
+      codes and treatment notes.
     evidence: |
-      $ for i in $(seq 1 20); do curl -s https://portal.acme-corp.example/api/v1/records/$i; done
+      $ for i in $(seq 1 20); do curl -s https://portal.clinic.example/api/v1/records/$i; done
     remediation: >
-      Require authentication and per-record authorization (object-level
-      access control) on every endpoint under /api/v1/records; add rate
-      limiting and anomaly detection for sequential ID access.
+      Require authentication and check authorization per record on every
+      endpoint under /api/v1/records. Add rate limiting.
     references:
       - "https://owasp.org/www-project-api-security/"
     status: "Open"
-    data_exposed:
-      - pii
-      - health
+    data_exposed: [pii, health]
+    controls: [access_control]
+
+  - id: "F-02"
+    title: "Audit Log Omits the Patient Record Accessed"
+    cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:N"
+    affected_assets: ["https://portal.clinic.example"]
+    description: >
+      Portal logs store the source IP and time of each request but not which
+      patient record was returned.
+    impact: >
+      The clinic could not determine whose records were viewed if the portal
+      were misused.
+    evidence: "2026-06-18T14:02:11Z 198.51.100.7 GET /api/v1/records 200"
+    remediation: "Log user identity, record ID and action for each access to ePHI."
+    references: []
+    status: "Open"
+    controls: [logging_monitoring]
 
   - id: "F-03"
-    title: "Verbose Error Messages Disclose Internal Framework Version"
+    title: "Verbose Error Messages Disclose Framework Version"
     cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
-    affected_assets:
-      - "https://portal.acme-corp.example"
-    description: >
-      Unhandled exceptions return a full stack trace including the
-      framework version and internal file paths.
-    impact: >
-      Minor information disclosure that assists an attacker in
-      fingerprinting the technology stack for further targeted attacks.
+    affected_assets: ["https://portal.clinic.example"]
+    description: "Unhandled exceptions return a stack trace with version and file paths."
+    impact: "Helps an attacker fingerprint the technology stack."
     evidence: |
-      $ curl -s "https://portal.acme-corp.example/search?q='" | head -30
-    remediation: >
-      Disable debug mode in production and return generic error pages to
-      end users while logging full details server-side only.
+      $ curl -s "https://portal.clinic.example/search?q='" | head -30
+    remediation: "Disable debug mode in production and return generic error pages."
     references: []
     status: "Open"

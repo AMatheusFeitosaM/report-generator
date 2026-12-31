@@ -1,269 +1,237 @@
 """
-Legal & regulatory appendix generator.
+U.S. regulatory sections of the report.
 
-Connects the technical findings of an engagement to the data-protection
-frameworks that may be engaged when a vulnerability exposes (or risks
-exposing) personal data: LGPD (Brazil), GDPR (European Union), and the
-sectoral / state-level patchwork that applies in the United States.
+Two sections are built here, both as format-neutral blocks that the Markdown
+and Word renderers print, so the two outputs cannot drift apart:
 
-Design intent
--------------
-This module does NOT render a legal opinion and does not decide that any
-law was in fact violated. It flags *potential relevance* of a framework
-based on (a) which personal-data categories were declared present via the
-`data_exposed` tag on each finding, and (b) the severity of the findings
-that expose them. Every generated paragraph is phrased conditionally
-("may engage", "is commonly treated as") and the appendix always closes
-with a disclaimer recommending confirmation with qualified counsel in
-each applicable jurisdiction. That mirrors how this connection should
-actually be drawn in a real client-facing report: it's a flag for legal
-and compliance teams to run down, not a finding of liability.
+1. Control testing: for each regulation declared in the engagement, which
+   controls were tested, what the test showed, and which provision each maps to.
+2. Data exposure: which U.S. privacy and breach-notification regimes the
+   exposed data categories may engage.
 
-If no finding declares any `data_exposed` category, the appendix is
-skipped entirely -- an engagement with no personal-data exposure has
-nothing to flag here, and a template paragraph with no real content
-behind it would just be noise in the report.
+Nothing here is a legal opinion. The tool never infers that a regulation
+applies: the engagement file must declare it. It also never reports a control
+as working unless a test with evidence was recorded for it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List
 
-from .models import Engagement, Finding
+from .models import Engagement
+from .regulations import CATALOG_REVIEWED, CONTROLS, REGULATIONS, Regulation
 
-# --- Per-jurisdiction, per-data-category notes -------------------------
-# Kept short and citation-anchored on purpose: this is a pointer to the
-# relevant article/regime, not a substitute for reading it.
-
-LGPD_NOTES: Dict[str, str] = {
-    "pii": (
-        "Falls within LGPD's general definition of personal data "
-        "('dado pessoal', Art. 5º, I, Lei 13.709/2018)."
-    ),
-    "credentials": (
-        "Access credentials are not personal data per se, but their "
-        "compromise creates a pathway to unauthorized processing of "
-        "personal data, engaging the security duty of Art. 46."
-    ),
-    "financial": (
-        "Financial data is personal data under LGPD and is frequently "
-        "used for credit scoring / profiling, an activity the ANPD has "
-        "flagged for heightened scrutiny."
-    ),
-    "health": (
-        "Health data is expressly listed as sensitive personal data "
-        "('dado pessoal sensível', Art. 5º, II), triggering the "
-        "reinforced legal bases and safeguards of Art. 11."
-    ),
-    "biometric": (
-        "Biometric data is expressly listed as sensitive personal data "
-        "under Art. 5º, II, triggering Art. 11's reinforced regime."
-    ),
-    "children": (
-        "Data belonging to children/adolescents receives reinforced "
-        "protection under Art. 14, which requires specific, highlighted "
-        "consent from at least one parent or legal guardian."
-    ),
-    "location": (
-        "Precise location data capable of identifying a natural person "
-        "is commonly treated as personal data under LGPD."
-    ),
-}
-
-GDPR_NOTES: Dict[str, str] = {
-    "pii": (
-        "Falls within the GDPR definition of personal data "
-        "(Art. 4(1), Regulation (EU) 2016/679)."
-    ),
-    "credentials": (
-        "Credential compromise implicates the integrity/confidentiality "
-        "principle of Art. 5(1)(f) and the security-of-processing duty "
-        "of Art. 32."
-    ),
-    "financial": (
-        "Financial data is personal data under GDPR; profiling based on "
-        "it may also engage Art. 22 depending on how it is used."
-    ),
-    "health": (
-        "Health data is a special category of personal data under "
-        "Art. 9(1), processed only under the narrow exceptions of "
-        "Art. 9(2)."
-    ),
-    "biometric": (
-        "Biometric data used for unique identification is a special "
-        "category under Art. 9(1)."
-    ),
-    "children": (
-        "Processing children's data engages Art. 8's conditions for "
-        "consent in relation to information society services."
-    ),
-    "location": (
-        "Location data identifying a natural person is personal data "
-        "under GDPR and is separately addressed by the ePrivacy regime "
-        "where telecom/electronic communications data is involved."
-    ),
-}
-
-# The US has no single omnibus statute; the relevant regime depends on
-# the data category and the sector of the client. This is intentionally
-# framed as "which regime is likely to apply", not a single citation.
 US_NOTES: Dict[str, str] = {
     "pii": (
-        "All 50 states have breach-notification statutes covering PII; "
-        "depending on the client's footprint and revenue, the CCPA/CPRA "
-        "(California) may also apply."
+        "All states, the District of Columbia, Puerto Rico and the Virgin "
+        "Islands have breach-notification laws. Definitions and deadlines "
+        "vary by state of residence of the affected individuals."
     ),
     "credentials": (
-        "Most state breach-notification statutes explicitly include "
-        "compromised login credentials (username/email + password or "
-        "security question) as notice-triggering data elements."
+        "Many state breach-notification laws cover online account credentials. "
+        "Under the CCPA, an account log-in combined with the password or code "
+        "that allows access is sensitive personal information (Cal. Civ. Code "
+        "1798.140(ae))."
     ),
     "financial": (
-        "If the client is a financial institution or handles financial "
-        "data on one's behalf, the GLBA Safeguards Rule is likely "
-        "relevant; payment card data separately falls under PCI DSS "
-        "contractual obligations rather than a statute."
+        "If the client is a financial institution under FTC jurisdiction, the "
+        "GLBA Safeguards Rule (16 CFR Part 314) may apply. NYDFS-regulated "
+        "entities may also be subject to 23 NYCRR Part 500."
     ),
     "health": (
-        "If the client is a HIPAA covered entity or business associate, "
-        "the HIPAA Security Rule and Breach Notification Rule are "
-        "likely relevant."
+        "If the client is a HIPAA covered entity or business associate, the "
+        "Security Rule and the Breach Notification Rule (45 CFR 164.400-414) "
+        "may apply. Personal health records outside HIPAA may fall under the "
+        "FTC Health Breach Notification Rule (16 CFR Part 318)."
     ),
     "biometric": (
-        "Several states (e.g. Illinois' BIPA, Texas, Washington) impose "
-        "specific biometric-data statutes with their own notice and "
-        "consent requirements."
+        "State biometric privacy statutes may apply, such as the Illinois "
+        "Biometric Information Privacy Act (740 ILCS 14)."
     ),
     "children": (
-        "Data belonging to children under 13 engages COPPA; several "
-        "states also impose additional age-appropriate-design duties."
+        "For online services covered by COPPA, 16 CFR 312.8 requires a written "
+        "security program for personal information of children under 13, "
+        "including regular testing and monitoring of safeguards."
     ),
     "location": (
-        "Precise geolocation data is treated as sensitive personal "
-        "information under several state privacy laws (e.g. CCPA/CPRA's "
-        "'sensitive personal information' category)."
+        "Precise geolocation is sensitive personal information under the CCPA "
+        "(Cal. Civ. Code 1798.140(ae)) for businesses that statute covers."
     ),
 }
 
-FRAMEWORK_LABELS = {
-    "br": "Brazil — LGPD (Lei nº 13.709/2018)",
-    "eu": "European Union — GDPR (Regulation (EU) 2016/679)",
-    "us": "United States — sectoral & state-level framework",
-}
+STATE_NOTIFICATION = (
+    "State law: notice duties and deadlines depend on the state of residence "
+    "of the affected individuals and must be checked state by state."
+)
 
-NOTES_BY_JURISDICTION = {
-    "br": LGPD_NOTES,
-    "eu": GDPR_NOTES,
-    "us": US_NOTES,
-}
-
-# Findings at these severities are treated as materially raising the
-# "was there a reportable incident" question, not just a theoretical one.
+# Severities at which exposed data raises the "was this ever exploited" question.
 NOTIFICATION_RELEVANT_SEVERITIES = {"Critical", "High"}
+
+NOTIFICATION_NOTE = (
+    "A Critical or High finding exposes a declared data category. A "
+    "vulnerability is not by itself a breach, and access by the tester under "
+    "this engagement's authorization is not evidence of one. The client should "
+    "check logs for earlier unauthorized access and, if any is found, have "
+    "counsel assess the following:"
+)
+
+LEGAL_DISCLAIMER = (
+    "These regulatory sections are generated from the technical results and "
+    "the scope declared for the engagement. They are not a legal opinion, a "
+    "certification of compliance, or a determination that any law applies or "
+    "was violated. A tested control working on the tested assets during the "
+    "engagement window does not establish compliance with the provision it "
+    "maps to. Regulatory citations were last reviewed on "
+    f"{CATALOG_REVIEWED}; confirm current text and applicability with "
+    "qualified U.S. counsel."
+)
+
+RESULT_LABELS = {
+    "effective": "Effective as tested",
+    "partially_effective": "Partially effective",
+    "ineffective": "Ineffective",
+    "deficiency": "Deficiency observed",
+    "not_tested": "Not tested",
+}
 
 
 @dataclass
-class LegalAppendix:
-    """Structured result the renderers (md/docx) turn into report text."""
-
-    applicable: bool
-    data_categories: List[str]
-    jurisdiction_notes: Dict[str, List[str]]  # jurisdiction -> list of notes
-    notification_flag: bool  # True if a Critical/High finding exposes data
-    findings_by_category: Dict[str, List[str]]  # category -> [finding ids]
+class ControlRow:
+    control: str
+    label: str
+    citations: str
+    result: str  # key of RESULT_LABELS
+    findings: List[str] = field(default_factory=list)
 
 
-def build_legal_appendix(engagement: Engagement) -> LegalAppendix:
-    categories = engagement.data_categories_present()
+@dataclass
+class Block:
+    """One piece of report text: heading, para, bullet, note or table."""
 
-    if not categories:
-        return LegalAppendix(
-            applicable=False,
-            data_categories=[],
-            jurisdiction_notes={},
-            notification_flag=False,
-            findings_by_category={},
-        )
-
-    jurisdictions = [j for j in engagement.jurisdictions if j in NOTES_BY_JURISDICTION]
-
-    jurisdiction_notes: Dict[str, List[str]] = {}
-    for j in jurisdictions:
-        notes_map = NOTES_BY_JURISDICTION[j]
-        jurisdiction_notes[j] = [notes_map[c] for c in categories if c in notes_map]
-
-    findings_by_category: Dict[str, List[str]] = {c: [] for c in categories}
-    notification_flag = False
-    for f in engagement.findings_sorted():
-        for c in f.data_exposed:
-            findings_by_category.setdefault(c, []).append(f.id)
-        if f.data_exposed and f.severity in NOTIFICATION_RELEVANT_SEVERITIES:
-            notification_flag = True
-
-    return LegalAppendix(
-        applicable=True,
-        data_categories=categories,
-        jurisdiction_notes=jurisdiction_notes,
-        notification_flag=notification_flag,
-        findings_by_category=findings_by_category,
-    )
+    kind: str
+    text: str = ""
+    level: int = 1
+    rows: List[List[str]] = field(default_factory=list)  # tables; first is header
 
 
-LEGAL_DISCLAIMER = (
-    "This section identifies potential relevance of data-protection "
-    "frameworks based on the personal-data categories declared for each "
-    "finding; it is generated from the engagement's technical findings "
-    "and is not a legal opinion, a determination that any law was "
-    "violated, or a substitute for review by qualified counsel in each "
-    "jurisdiction where the client operates or holds data subjects."
-)
-
-NOTIFICATION_NOTE = (
-    "One or more Critical/High findings in this engagement expose a "
-    "declared personal-data category. If any of these conditions were "
-    "found to exist in production (rather than in the tested "
-    "environment), the client's legal/compliance team should assess "
-    "whether a reportable incident occurred and, if so, run the "
-    "applicable notification clock: LGPD requires communication to the "
-    "ANPD and data subjects within a reasonable time (Art. 48); GDPR "
-    "requires notification to the supervisory authority within 72 "
-    "hours of becoming aware, where feasible (Art. 33), plus notice to "
-    "data subjects for high-risk cases (Art. 34); most US state statutes "
-    "require notice 'without unreasonable delay', with several states "
-    "imposing fixed outer-bound deadlines (e.g. 30-45 days)."
-)
-
-
-def build_markdown_section(appendix: LegalAppendix) -> str:
-    if not appendix.applicable:
-        return ""
-
-    lines = ["## 7. Legal & Regulatory Considerations", ""]
-    lines.append(
-        "The following findings declared exposure of personal-data "
-        "categories, which may engage the data-protection frameworks "
-        "below:"
-    )
-    lines.append("")
-    for cat, ids in sorted(appendix.findings_by_category.items()):
-        if ids:
-            lines.append(f"- **{cat}**: {', '.join(ids)}")
-    lines.append("")
-
-    for j, notes in appendix.jurisdiction_notes.items():
-        if not notes:
+def control_rows(engagement: Engagement, regulation: Regulation) -> List[ControlRow]:
+    """One row per control the regulation maps, tested or not."""
+    tests = {t.control: t for t in engagement.controls_tested}
+    exempt = regulation.key in engagement.exemptions
+    rows = []
+    for control, label in CONTROLS.items():
+        citations = regulation.controls.get(control)
+        if not citations:
             continue
-        lines.append(f"### {FRAMEWORK_LABELS[j]}")
-        lines.append("")
-        for note in notes:
-            lines.append(f"- {note}")
-        lines.append("")
 
-    if appendix.notification_flag:
-        lines.append(f"> **Possible notification duty.** {NOTIFICATION_NOTE}")
-        lines.append("")
+        parts = []
+        for c in citations:
+            text = c.ref
+            if c.spec:
+                text += f" ({c.spec})"
+            if exempt and c.exemptible:
+                text += " (exempt)"
+            parts.append(text)
 
-    lines.append(f"*{LEGAL_DISCLAIMER}*")
-    lines.append("")
-    return "\n".join(lines)
+        findings = engagement.findings_for_control(control)
+        test = tests.get(control)
+        if test is not None:
+            result = test.result
+        elif any(f.status in ("Open", "Accepted Risk") for f in findings):
+            result = "deficiency"
+        else:
+            result = "not_tested"
+
+        rows.append(
+            ControlRow(control, label, "; ".join(parts), result, [f.id for f in findings])
+        )
+    return rows
+
+
+def _control_testing_blocks(engagement: Engagement, number: int) -> List[Block]:
+    blocks = [Block("heading", f"{number}. U.S. Regulatory Control Testing")]
+    blocks.append(
+        Block(
+            "para",
+            "This section relates the technical results to the regulations "
+            "declared for this engagement. Controls that were not tested are "
+            "listed as such, so the table also shows what this report does not "
+            "cover.",
+        )
+    )
+    blocks.append(
+        Block(
+            "para",
+            "Basis for applicability: "
+            + (engagement.regulations_basis or "not recorded. Confirm with counsel."),
+        )
+    )
+
+    if engagement.controls_tested:
+        blocks.append(Block("heading", "Control tests performed", level=2))
+        table = [["Control", "Test", "Result", "Evidence"]]
+        for t in engagement.controls_tested:
+            table.append(
+                [CONTROLS[t.control], t.test, RESULT_LABELS[t.result], t.evidence or "-"]
+            )
+        blocks.append(Block("table", rows=table))
+
+    for key in engagement.regulations:
+        reg = REGULATIONS[key]
+        exempt = key in engagement.exemptions
+        blocks.append(Block("heading", reg.name, level=2))
+        duty = reg.testing_duty_if_exempt if exempt else reg.testing_duty
+        blocks.append(Block("para", f"Testing duty: {duty}"))
+        if exempt:
+            blocks.append(Block("para", f"Declared exemption: {reg.exemption}."))
+        if reg.status_note:
+            blocks.append(Block("para", f"Rulemaking status: {reg.status_note}"))
+        table = [["Control", "Provision", "Result", "Findings"]]
+        for r in control_rows(engagement, reg):
+            table.append(
+                [r.label, r.citations, RESULT_LABELS[r.result], ", ".join(r.findings) or "-"]
+            )
+        blocks.append(Block("table", rows=table))
+        blocks.append(Block("para", f"Source: {reg.source}"))
+    return blocks
+
+
+def notification_flag(engagement: Engagement) -> bool:
+    return any(
+        f.data_exposed and f.severity in NOTIFICATION_RELEVANT_SEVERITIES
+        for f in engagement.confirmed_findings()
+    )
+
+
+def _data_exposure_blocks(engagement: Engagement, number: int) -> List[Block]:
+    categories = engagement.data_categories_present()
+    blocks = [Block("heading", f"{number}. Data Exposure and Breach Notification")]
+    blocks.append(
+        Block("para", "Findings that expose personal data, and the U.S. regimes they may engage:")
+    )
+    for c in categories:
+        ids = [f.id for f in engagement.confirmed_findings() if c in f.data_exposed]
+        blocks.append(Block("bullet", f"{c} ({', '.join(ids)}): {US_NOTES[c]}"))
+
+    if notification_flag(engagement):
+        blocks.append(Block("heading", "Possible notification duty", level=2))
+        blocks.append(Block("note", NOTIFICATION_NOTE))
+        for key in engagement.regulations:
+            blocks.append(Block("bullet", REGULATIONS[key].notification))
+        blocks.append(Block("bullet", STATE_NOTIFICATION))
+    return blocks
+
+
+def build_regulatory_blocks(engagement: Engagement, first_section: int = 7) -> List[Block]:
+    """All regulatory blocks, or an empty list if there is nothing to say."""
+    blocks: List[Block] = []
+    number = first_section
+    if engagement.regulations:
+        blocks += _control_testing_blocks(engagement, number)
+        number += 1
+    if engagement.data_categories_present():
+        blocks += _data_exposure_blocks(engagement, number)
+    if blocks:
+        blocks.append(Block("note", LEGAL_DISCLAIMER))
+    return blocks

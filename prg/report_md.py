@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from .legal import build_legal_appendix, build_markdown_section
+from .legal import Block, build_regulatory_blocks
 from .models import Engagement, Finding
+from .regulations import CONTROLS
 
 SEVERITY_ORDER = ["Critical", "High", "Medium", "Low", "None"]
 
@@ -24,7 +25,8 @@ def _finding_section(f: Finding, index: int) -> str:
     cvss = f.cvss()
     assets = ", ".join(f.affected_assets) if f.affected_assets else "Not specified"
     refs = "\n".join(f"- {r}" for r in f.references) if f.references else "- None provided"
-    tags = f", ".join(f.data_exposed) if f.data_exposed else "None"
+    tags = ", ".join(f.data_exposed) if f.data_exposed else "None"
+    controls = ", ".join(CONTROLS[c] for c in f.controls) or "None"
 
     lines = [
         f"### {index}.{f.id} — {f.title} ({f.severity}, CVSS {cvss.base_score})",
@@ -33,6 +35,7 @@ def _finding_section(f: Finding, index: int) -> str:
         f"**Affected assets:** {assets}",
         f"**CVSS vector:** `{cvss.vector}`",
         f"**Personal-data categories declared:** {tags}",
+        f"**Controls affected:** {controls}",
         "",
         "**Description**",
         "",
@@ -56,6 +59,25 @@ def _finding_section(f: Finding, index: int) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _render_block(b: Block) -> str:
+    if b.kind == "heading":
+        return f"\n{'#' * (b.level + 1)} {b.text}\n"
+    if b.kind == "bullet":
+        return f"- {b.text}"
+    if b.kind == "note":
+        return f"\n> {b.text}\n"
+    if b.kind == "table":
+        header, *body = b.rows
+        lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+        lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in body]
+        return "\n".join(lines) + "\n"
+    return f"{b.text}\n"
 
 
 def build_markdown(eng: Engagement) -> str:
@@ -109,8 +131,6 @@ def build_markdown(eng: Engagement) -> str:
     )
     parts.append("")
 
-    legal_section = build_markdown_section(build_legal_appendix(eng))
-    if legal_section:
-        parts.append(legal_section)
+    parts.extend(_render_block(b) for b in build_regulatory_blocks(eng))
 
     return "\n".join(parts)

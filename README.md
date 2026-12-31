@@ -1,11 +1,10 @@
 # Pentest Report Generator
 
 A small toolkit that turns a structured YAML findings file into a
-professional penetration test report — in **Markdown** and/or **Word
-(.docx)** — with automatic **CVSS 3.1 base score** calculation per finding
-and an optional closing **legal/regulatory appendix** connecting findings
-to **LGPD (Brazil)**, **GDPR (European Union)**, and the **sectoral/state
-framework in the United States**.
+penetration test report, in **Markdown** and/or **Word (.docx)**, with
+automatic **CVSS 3.1 base score** calculation and a mapping of each tested
+control to **U.S. regulations**: the HIPAA Security Rule, the FTC Safeguards
+Rule (GLBA) and the NYDFS Cybersecurity Regulation.
 
 Built to close a gap I kept running into after every engagement: findings
 tracked in a spreadsheet or notes end up manually retyped into a Word
@@ -36,32 +35,27 @@ obligations the finding may implicate.
   no dependency on an external CVSS library, so the scoring math is fully
   auditable. Implements the official FIRST.org formula, including the
   Scope Changed edge case and the specified round-up algorithm.
-- **Legal & regulatory appendix** (`prg/legal.py`) — new in this version.
-  Each finding can declare which personal-data categories it exposes
-  (`pii`, `credentials`, `financial`, `health`, `biometric`, `children`,
-  `location`). If any finding declares one, the report closes with a
-  section connecting those categories to:
-  - **LGPD** (Lei nº 13.709/2018) — general vs. sensitive personal data,
-    Art. 46 security duty, Art. 48 ANPD notification;
-  - **GDPR** (Regulation (EU) 2016/679) — Art. 4(1)/9(1) definitions,
-    Art. 32 security of processing, Art. 33/34 breach notification;
-  - **US framework** — state breach-notification statutes, CCPA/CPRA,
-    HIPAA, GLBA, COPPA, and state biometric statutes, as applicable.
-
-  A **notification-duty flag** is raised automatically whenever a
-  Critical or High finding exposes a declared data category, with the
-  applicable notification clocks (LGPD "reasonable time" / GDPR 72 hours /
-  US "without unreasonable delay") spelled out. The section is skipped
-  entirely if no finding declares any data exposure — no content, no
-  section. **This appendix flags potential relevance; it is explicitly
-  not a legal opinion** — see the disclaimer the tool always appends,
-  and confirm with qualified counsel in each jurisdiction before acting
-  on it.
-  Jurisdictions can be restricted per engagement via `jurisdictions:` in
-  the YAML (defaults to `[br, eu, us]`).
+- **U.S. regulatory control testing** (`prg/regulations.py`, `prg/legal.py`).
+  Declare which regulations the client confirmed (`hipaa`, `glba`, `nydfs`)
+  and which controls you tested. The report shows, per provision, whether the
+  control was effective as tested, deficient, or **not tested**.
+  - A control is never reported as effective without evidence, and the tool
+    rejects a result that contradicts an unresolved finding.
+  - HIPAA implementation specifications are marked Required or Addressable.
+  - Small-entity exemptions (16 CFR 314.6 and 23 NYCRR 500.19(a)) can be
+    declared, and the report changes the testing duties accordingly.
+  - The proposed HIPAA Security Rule update is described as proposed, not as
+    an obligation.
+- **Data exposure and breach notification.** Findings tagged with
+  `data_exposed` produce notes on the U.S. regimes they may engage and, for
+  Critical or High findings, the notification deadlines of the declared
+  regulations.
+- **Not a legal opinion.** The tool never infers that a regulation applies.
+  Citations carry a review date (`CATALOG_REVIEWED`); check them against the
+  linked sources before use.
 - **Two output formats** from the same input: Markdown (fast to review /
   diff / paste into a wiki) and Word (client-ready deliverable), sharing
-  the same executive summary and legal-appendix logic so they never drift
+  the same executive summary and regulatory text so they never drift
   apart.
 - **Findings are auto-sorted by severity** in both the summary table and
   the detailed section — highest risk first, every time.
@@ -70,7 +64,7 @@ obligations the finding may implicate.
   when there are critical issues.
 - Small, dependency-light codebase (`PyYAML` + `python-docx`) with unit
   tests covering the CVSS formula against known reference vectors and the
-  legal-appendix logic.
+  regulatory logic.
 
 ## Installation
 
@@ -107,7 +101,15 @@ engagement:
   scope:
     - "External: 203.0.113.0/24"
   methodology: "..."
-  jurisdictions: [br, eu, us]                # optional, this is the default
+  regulations: [hipaa]                      # optional: hipaa, glba, nydfs
+  regulations_basis: "Client confirmed..."  # who determined applicability
+  exemptions: []                            # optional: glba, nydfs
+
+controls_tested:                            # optional, include tests that passed
+  - control: authentication
+    test: "..."
+    result: effective                       # effective, partially_effective, ineffective, not_tested
+    evidence: "..."                         # required when effective
 
 findings:
   - id: "F-01"
@@ -120,14 +122,22 @@ findings:
     remediation: "..."
     references: ["https://..."]
     status: "Open"                           # Open, Remediated, Accepted Risk, False Positive
-    data_exposed: [pii, credentials]          # optional -- drives the legal appendix
+    data_exposed: [pii, credentials]          # optional
+    controls: [access_control]                # optional, controls this finding affects
 ```
 
-`data_exposed` accepts any of: `pii`, `credentials`, `financial`, `health`,
-`biometric`, `children`, `location`. Omit it (or leave it empty) for
-findings that don't touch personal data — the legal appendix only reflects
-categories that are actually declared, and is omitted entirely if no
-finding declares any.
+`data_exposed` accepts: `pii`, `credentials`, `financial`, `health`,
+`biometric`, `children`, `location`.
+
+`controls` and `controls_tested.control` accept: `access_control`,
+`authentication`, `session_management`, `encryption_at_rest`,
+`encryption_in_transit`, `integrity`, `logging_monitoring`,
+`malware_protection`, `vulnerability_management`, `secure_development`,
+`asset_inventory`, `change_management`, `incident_response`,
+`backup_recovery`.
+
+**Upgrading:** `jurisdictions` and the LGPD and GDPR notes were removed. A file
+that still uses `jurisdictions` stops with an error pointing to `regulations`.
 
 ## Running the tests
 
