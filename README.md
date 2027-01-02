@@ -21,9 +21,9 @@ need to act on the findings.
 Most public "pentest tools" repos are exploitation-focused. This one is
 deliberately about the other half of the job that clients actually pay
 for: **the report**, and — increasingly — **what the report means for
-their regulatory exposure**. Having spent seven years as a litigation
-attorney before moving into offensive security, this is the intersection
-I've focused on: clear scope, accurate severity, defensible findings,
+their regulatory exposure**. I have practiced law since 2017 and worked in
+offensive security since 2022, alongside my legal practice. This is the
+intersection I've focused on: clear scope, accurate severity, defensible findings,
 actionable remediation, and a plain-language bridge to the data-protection
 obligations the finding may implicate.
 
