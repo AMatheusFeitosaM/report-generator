@@ -124,3 +124,9 @@ def test_docx_and_markdown_carry_the_same_regulatory_text(data, tmp_path):
     for b in build_regulatory_blocks(eng):
         for piece in [b.text] + [c for row in b.rows for c in row]:
             assert piece in text and piece in md
+
+
+def test_biometric_note_states_health_and_glba_exclusions(data):
+    data["findings"][0]["data_exposed"] = ["biometric"]
+    md = build_markdown(Engagement.from_dict(data))
+    assert "14/10" in md and "14/25(c)" in md

@@ -42,12 +42,18 @@ US_NOTES: Dict[str, str] = {
     "health": (
         "If the client is a HIPAA covered entity or business associate, the "
         "Security Rule and the Breach Notification Rule (45 CFR 164.400-414) "
-        "may apply. Personal health records outside HIPAA may fall under the "
-        "FTC Health Breach Notification Rule (16 CFR Part 318)."
+        "may apply. Vendors of personal health records and related entities "
+        "outside HIPAA may fall under the FTC Health Breach Notification Rule "
+        "(16 CFR Part 318), which sets its own notice duties."
     ),
     "biometric": (
-        "State biometric privacy statutes may apply, such as the Illinois "
-        "Biometric Information Privacy Act (740 ILCS 14)."
+        "State biometric privacy statutes may apply. The Illinois Biometric "
+        "Information Privacy Act requires private entities to protect this "
+        "data with the reasonable standard of care in their industry (740 ILCS "
+        "14/15(e)). It excludes patient information captured in a health care "
+        "setting, information used for treatment, payment or operations under "
+        "HIPAA (14/10), and financial institutions subject to GLBA Title V "
+        "(14/25(c))."
     ),
     "children": (
         "For online services covered by COPPA, 16 CFR 312.8 requires a written "
