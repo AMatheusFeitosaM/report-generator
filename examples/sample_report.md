@@ -176,7 +176,7 @@ Source: https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/s
 
 Findings that expose personal data, and the U.S. regimes they may engage:
 
-- health (F-01): If the client is a HIPAA covered entity or business associate, the Security Rule and the Breach Notification Rule (45 CFR 164.400-414) may apply. Personal health records outside HIPAA may fall under the FTC Health Breach Notification Rule (16 CFR Part 318).
+- health (F-01): If the client is a HIPAA covered entity or business associate, the Security Rule and the Breach Notification Rule (45 CFR 164.400-414) may apply. Vendors of personal health records and related entities outside HIPAA may fall under the FTC Health Breach Notification Rule (16 CFR Part 318), which sets its own notice duties.
 - pii (F-01): All states, the District of Columbia, Puerto Rico and the Virgin Islands have breach-notification laws. Definitions and deadlines vary by state of residence of the affected individuals.
 
 ### Possible notification duty

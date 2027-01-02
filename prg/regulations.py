@@ -2,9 +2,7 @@
 U.S. regulatory catalog: which rule provision each technical control maps to.
 
 Citations were checked against a summary of the source listed in
-`Regulation.source` on CATALOG_REVIEWED. Two exceptions still need a check of
-the full text: 23 NYCRR 500.6 and 500.8(a), which that source only lists.
-Rules change, so re-check before relying on this file and update the date.
+`Regulation.source` on CATALOG_REVIEWED, not word for word. Rules change, so re-check before relying on this file and update the date.
 
 A mapping means "this control is what that provision is about". It does not
 mean the provision prescribes a specific test, and it does not decide whether
@@ -165,7 +163,7 @@ GLBA = Regulation(
 NYDFS = Regulation(
     key="nydfs",
     name="NYDFS Cybersecurity Regulation (23 NYCRR Part 500)",
-    source="https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf",
+    source="https://www.dfs.ny.gov/system/files/documents/2026/10/NYCRR-part-500-Cybersecurity-Regulation_1.pdf",
     testing_duty=(
         "23 NYCRR 500.5(a)(1) requires penetration testing from both inside "
         "and outside the information systems' boundaries, by a qualified "
@@ -194,12 +192,12 @@ NYDFS = Regulation(
         "encryption_at_rest": (Citation("500.15", exemptible=True),),
         "encryption_in_transit": (Citation("500.15(a)", exemptible=True),),
         "logging_monitoring": (
-            Citation("500.6", exemptible=True),
+            Citation("500.6(a)(2)", exemptible=True),
             Citation("500.14(a)(1)", exemptible=True),
         ),
         "malware_protection": (Citation("500.14(a)(2)", exemptible=True),),
         "vulnerability_management": (Citation("500.5", exemptible=True),),
-        "secure_development": (Citation("500.8", exemptible=True),),
+        "secure_development": (Citation("500.8(a)", exemptible=True),),
         "asset_inventory": (Citation("500.13(a)"),),
         "incident_response": (Citation("500.16(a)(1)", exemptible=True),),
         "backup_recovery": (Citation("500.16", exemptible=True),),
