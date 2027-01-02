@@ -13,8 +13,8 @@ def load_engagement(path: str) -> Engagement:
 
     if not isinstance(data, dict):
         raise ValueError(
-            f"Arquivo YAML '{path}' inválido: esperado um mapeamento no "
-            "nível raiz com as chaves 'engagement' e 'findings'."
+            f"Invalid YAML file '{path}': expected a top-level mapping with "
+            "the keys 'engagement' and 'findings'."
         )
 
     return Engagement.from_dict(data)

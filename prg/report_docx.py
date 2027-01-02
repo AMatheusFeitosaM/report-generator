@@ -8,8 +8,9 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from docx.shared import Pt
 
-from .legal import FRAMEWORK_LABELS, LEGAL_DISCLAIMER, NOTIFICATION_NOTE, LegalAppendix, build_legal_appendix
+from .legal import RESULT_LABELS, build_regulatory_blocks
 from .models import Engagement, Finding
+from .regulations import CONTROLS
 from .report_md import _executive_summary_text, SEVERITY_ORDER
 
 SEVERITY_COLORS = {
@@ -18,6 +19,14 @@ SEVERITY_COLORS = {
     "Medium": "FFC000",
     "Low": "92D050",
     "None": "D9D9D9",
+}
+
+RESULT_COLORS = {
+    RESULT_LABELS["effective"]: "92D050",
+    RESULT_LABELS["partially_effective"]: "FFC000",
+    RESULT_LABELS["ineffective"]: "E36C09",
+    RESULT_LABELS["deficiency"]: "E36C09",
+    RESULT_LABELS["not_tested"]: "D9D9D9",
 }
 
 
@@ -54,11 +63,13 @@ def _add_finding(doc: Document, f: Finding, index: int) -> None:
 
     assets = ", ".join(f.affected_assets) if f.affected_assets else "Not specified"
     tags = ", ".join(f.data_exposed) if f.data_exposed else "None"
+    controls = ", ".join(CONTROLS[c] for c in f.controls) or "None"
 
     meta = doc.add_paragraph()
     meta.add_run(f"Status: {f.status}   |   Affected assets: {assets}\n").bold = False
     meta.add_run(f"CVSS vector: {cvss.vector}\n").italic = True
-    meta.add_run(f"Personal-data categories declared: {tags}").italic = True
+    meta.add_run(f"Personal-data categories declared: {tags}\n").italic = True
+    meta.add_run(f"Controls affected: {controls}").italic = True
 
     doc.add_heading("Description", level=3)
     doc.add_paragraph(f.description)
@@ -83,35 +94,26 @@ def _add_finding(doc: Document, f: Finding, index: int) -> None:
         doc.add_paragraph("None provided.")
 
 
-def _add_legal_appendix(doc: Document, appendix: LegalAppendix) -> None:
-    if not appendix.applicable:
-        return
-
-    _add_heading(doc, "7. Legal & Regulatory Considerations", level=1)
-    doc.add_paragraph(
-        "The following findings declared exposure of personal-data "
-        "categories, which may engage the data-protection frameworks "
-        "below:"
-    )
-    for cat, ids in sorted(appendix.findings_by_category.items()):
-        if ids:
-            doc.add_paragraph(f"{cat}: {', '.join(ids)}", style="List Bullet")
-
-    for j, notes in appendix.jurisdiction_notes.items():
-        if not notes:
-            continue
-        _add_heading(doc, FRAMEWORK_LABELS[j], level=2)
-        for note in notes:
-            doc.add_paragraph(note, style="List Bullet")
-
-    if appendix.notification_flag:
-        _add_heading(doc, "Possible notification duty", level=2)
-        p = doc.add_paragraph(NOTIFICATION_NOTE)
-        p.runs[0].bold = True
-
-    disclaimer = doc.add_paragraph()
-    run = disclaimer.add_run(LEGAL_DISCLAIMER)
-    run.italic = True
+def _add_regulatory_sections(doc: Document, eng: Engagement) -> None:
+    for b in build_regulatory_blocks(eng):
+        if b.kind == "heading":
+            _add_heading(doc, b.text, level=b.level)
+        elif b.kind == "bullet":
+            doc.add_paragraph(b.text, style="List Bullet")
+        elif b.kind == "note":
+            doc.add_paragraph().add_run(b.text).italic = True
+        elif b.kind == "table":
+            table = doc.add_table(rows=0, cols=len(b.rows[0]))
+            table.style = "Light Grid Accent 1"
+            for row in b.rows:
+                cells = table.add_row().cells
+                for cell, text in zip(cells, row):
+                    cell.text = text
+                    if text in RESULT_COLORS:
+                        _shade_cell(cell, RESULT_COLORS[text])
+            doc.add_paragraph()
+        else:
+            doc.add_paragraph(b.text)
 
 
 def build_docx(eng: Engagement, output_path: str) -> None:
@@ -155,6 +157,6 @@ def build_docx(eng: Engagement, output_path: str) -> None:
         "were calculated from the vector strings recorded per finding."
     )
 
-    _add_legal_appendix(doc, build_legal_appendix(eng))
+    _add_regulatory_sections(doc, eng)
 
     doc.save(output_path)

@@ -90,15 +90,15 @@ def parse_vector(vector: str) -> dict:
     metrics = {}
     for part in parts:
         if ":" not in part:
-            raise InvalidVectorError(f"Segmento inválido no vetor CVSS: '{part}'")
+            raise InvalidVectorError(f"Invalid segment in CVSS vector: '{part}'")
         key, value = part.split(":", 1)
         metrics[key] = value
 
     missing = [m for m in METRIC_ORDER if m not in metrics]
     if missing:
         raise InvalidVectorError(
-            f"Vetor CVSS incompleto. Faltando: {', '.join(missing)} "
-            f"(vetor recebido: '{vector}')"
+            f"Incomplete CVSS vector. Missing: {', '.join(missing)} "
+            f"(received: '{vector}')"
         )
     return metrics
 
@@ -107,7 +107,7 @@ def severity_for(score: float) -> str:
     for low, high, label in SEVERITY_BANDS:
         if low <= score <= high:
             return label
-    raise ValueError(f"Score fora da faixa 0-10: {score}")
+    raise ValueError(f"Score outside 0-10: {score}")
 
 
 def calculate(vector: str) -> CvssResult:

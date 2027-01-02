@@ -13,7 +13,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sample_findings.yam
 
 def test_load_sample_engagement():
     eng = load_engagement(str(SAMPLE))
-    assert eng.client_name == "Acme Corp"
+    assert eng.client_name == "Example Family Clinic (fictional)"
     assert len(eng.findings) == 3
 
 

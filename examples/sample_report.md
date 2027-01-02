@@ -1,133 +1,128 @@
-# Penetration Test Report — External & Internal Network Penetration Test
+# Penetration Test Report — Security Control Testing, Patient Portal and Internal Network
 
-**Client:** Acme Corp  
+**Client:** Example Family Clinic (fictional)  
 **Tester:** Antônio Matheus Feitosa Monteiro (Penetration Tester, OSCP)  
 **Engagement window:** 2026-06-15 to 2026-06-26  
 **Report date:** 2026-07-01
 
 ## 1. Executive Summary
 
-During the engagement conducted between 2026-06-15 and 2026-06-26, 3 finding(s) were identified against the scope described below, including 1 Critical, 1 High, 1 Medium.
+During the engagement conducted between 2026-06-15 and 2026-06-26, 3 finding(s) were identified against the scope described below, including 1 High, 2 Medium.
 
-Severity breakdown: Critical: 1 · High: 1 · Medium: 1
+Severity breakdown: High: 1 · Medium: 2
 
 ## 2. Scope
 
-- External: 203.0.113.0/24
-- Internal: 172.16.5.0/24 (INLANEFREIGHT.LOCAL domain)
-- Web application: https://portal.acme-corp.example
+- Patient portal: https://portal.clinic.example
+- Internal network: 192.0.2.0/24
 
 ## 3. Methodology
 
-Assessment conducted per a PTES-aligned methodology: reconnaissance, scanning and enumeration, exploitation, post-exploitation and lateral movement, and reporting. Active Directory attack paths were evaluated using BloodHound; the web application was tested per the OWASP Testing Guide.
+Reconnaissance, enumeration, exploitation, post-exploitation and reporting, aligned with PTES. The web application was tested per the OWASP Web Security Testing Guide.
 
 
 ## 4. Findings Summary
 
 | ID | Title | Severity | CVSS | Status |
 |----|-------|----------|------|--------|
-| F-01 | Domain Compromise via Kerberoasting and DCSync | Critical | 9.0 | Open |
-| F-02 | Unauthenticated Access to Patient Records API | High | 7.5 | Open |
-| F-03 | Verbose Error Messages Disclose Internal Framework Version | Medium | 5.3 | Open |
+| F-01 | Unauthenticated Access to Patient Records API | High | 7.5 | Open |
+| F-03 | Verbose Error Messages Disclose Framework Version | Medium | 5.3 | Open |
+| F-02 | Audit Log Omits the Patient Record Accessed | Medium | 4.3 | Open |
 
 ## 5. Detailed Findings
 
-### 1.F-01 — Domain Compromise via Kerberoasting and DCSync (Critical, CVSS 9.0)
+### 1.F-01 — Unauthenticated Access to Patient Records API (High, CVSS 7.5)
 
 **Status:** Open
-**Affected assets:** DC01.inlanefreight.local
-**CVSS vector:** `CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H`
-**Personal-data categories declared:** pii, credentials, financial
-
-**Description**
-
-A service account with a weak password was kerberoastable and its TGS ticket was cracked offline. The compromised account held DCSync rights, allowing a full NTDS.dit dump and domain compromise.
-
-
-**Impact**
-
-Full compromise of the Active Directory domain, including the customer database that HR and Finance store on file shares accessible to Domain Users, and the credential store used to authenticate to the billing platform.
-
-
-**Evidence**
-
-```
-$ GetUserSPNs.py inlanefreight.local/asmith:Welcome1 -dc-ip 172.16.5.5 -request
-$ hashcat -m 13100 tgs_hashes.txt rockyou.txt
-$ secretsdump.py inlanefreight.local/svc_reporting@172.16.5.5 -just-dc-ntlm
-
-```
-
-**Remediation**
-
-Rotate all service account passwords to 25+ character random strings, enforce gMSA where feasible, and restrict DCSync rights (GetChanges/GetChangesAll) to Domain Controllers and Tier-0 accounts only.
-
-
-**References**
-
-- https://attack.mitre.org/techniques/T1558/003/
-
-### 2.F-02 — Unauthenticated Access to Patient Records API (High, CVSS 7.5)
-
-**Status:** Open
-**Affected assets:** https://portal.acme-corp.example/api/v1/records
+**Affected assets:** https://portal.clinic.example/api/v1/records
 **CVSS vector:** `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N`
 **Personal-data categories declared:** pii, health
+**Controls affected:** Access control and least privilege
 
 **Description**
 
-The /api/v1/records endpoint returns patient health records for any numeric ID without requiring authentication, enabling sequential enumeration of the entire dataset.
+The endpoint returns a patient record for any numeric ID without requiring authentication, which allows enumeration of the dataset.
 
 
 **Impact**
 
-Bulk exfiltration of patient health records, including diagnosis codes and treatment notes, without leaving an authenticated trail.
+Anyone on the internet could read patient records, including diagnosis codes and treatment notes.
 
 
 **Evidence**
 
 ```
-$ for i in $(seq 1 20); do curl -s https://portal.acme-corp.example/api/v1/records/$i; done
+$ for i in $(seq 1 20); do curl -s https://portal.clinic.example/api/v1/records/$i; done
 
 ```
 
 **Remediation**
 
-Require authentication and per-record authorization (object-level access control) on every endpoint under /api/v1/records; add rate limiting and anomaly detection for sequential ID access.
+Require authentication and check authorization per record on every endpoint under /api/v1/records. Add rate limiting.
 
 
 **References**
 
 - https://owasp.org/www-project-api-security/
 
-### 3.F-03 — Verbose Error Messages Disclose Internal Framework Version (Medium, CVSS 5.3)
+### 2.F-03 — Verbose Error Messages Disclose Framework Version (Medium, CVSS 5.3)
 
 **Status:** Open
-**Affected assets:** https://portal.acme-corp.example
+**Affected assets:** https://portal.clinic.example
 **CVSS vector:** `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N`
 **Personal-data categories declared:** None
+**Controls affected:** None
 
 **Description**
 
-Unhandled exceptions return a full stack trace including the framework version and internal file paths.
-
+Unhandled exceptions return a stack trace with version and file paths.
 
 **Impact**
 
-Minor information disclosure that assists an attacker in fingerprinting the technology stack for further targeted attacks.
-
+Helps an attacker fingerprint the technology stack.
 
 **Evidence**
 
 ```
-$ curl -s "https://portal.acme-corp.example/search?q='" | head -30
+$ curl -s "https://portal.clinic.example/search?q='" | head -30
 
 ```
 
 **Remediation**
 
-Disable debug mode in production and return generic error pages to end users while logging full details server-side only.
+Disable debug mode in production and return generic error pages.
 
+**References**
+
+- None provided
+
+### 3.F-02 — Audit Log Omits the Patient Record Accessed (Medium, CVSS 4.3)
+
+**Status:** Open
+**Affected assets:** https://portal.clinic.example
+**CVSS vector:** `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:N`
+**Personal-data categories declared:** None
+**Controls affected:** Logging and activity monitoring
+
+**Description**
+
+Portal logs store the source IP and time of each request but not which patient record was returned.
+
+
+**Impact**
+
+The clinic could not determine whose records were viewed if the portal were misused.
+
+
+**Evidence**
+
+```
+2026-06-18T14:02:11Z 198.51.100.7 GET /api/v1/records 200
+```
+
+**Remediation**
+
+Log user identity, record ID and action for each access to ePHI.
 
 **References**
 
@@ -137,36 +132,59 @@ Disable debug mode in production and return generic error pages to end users whi
 
 This report reflects the security posture of the assessed scope during the engagement window stated above. It does not guarantee the absence of vulnerabilities outside the defined scope or those introduced after the assessment date. All CVSS 3.1 base scores were calculated from the vector strings recorded per finding.
 
-## 7. Legal & Regulatory Considerations
 
-The following findings declared exposure of personal-data categories, which may engage the data-protection frameworks below:
+## 7. U.S. Regulatory Control Testing
 
-- **credentials**: F-01
-- **financial**: F-01
-- **health**: F-02
-- **pii**: F-01, F-02
+This section relates the technical results to the regulations declared for this engagement. Controls that were not tested are listed as such, so the table also shows what this report does not cover.
 
-### Brazil — LGPD (Lei nº 13.709/2018)
+Basis for applicability: Client stated in the scoping form that it is a HIPAA covered entity.
 
-- Access credentials are not personal data per se, but their compromise creates a pathway to unauthorized processing of personal data, engaging the security duty of Art. 46.
-- Financial data is personal data under LGPD and is frequently used for credit scoring / profiling, an activity the ANPD has flagged for heightened scrutiny.
-- Health data is expressly listed as sensitive personal data ('dado pessoal sensível', Art. 5º, II), triggering the reinforced legal bases and safeguards of Art. 11.
-- Falls within LGPD's general definition of personal data ('dado pessoal', Art. 5º, I, Lei 13.709/2018).
 
-### European Union — GDPR (Regulation (EU) 2016/679)
+### Control tests performed
 
-- Credential compromise implicates the integrity/confidentiality principle of Art. 5(1)(f) and the security-of-processing duty of Art. 32.
-- Financial data is personal data under GDPR; profiling based on it may also engage Art. 22 depending on how it is used.
-- Health data is a special category of personal data under Art. 9(1), processed only under the narrow exceptions of Art. 9(2).
-- Falls within the GDPR definition of personal data (Art. 4(1), Regulation (EU) 2016/679).
+| Control | Test | Result | Evidence |
+|---|---|---|---|
+| Access control and least privilege | Requested patient records by sequential ID without a session. | Ineffective | Records returned for 20 of 20 IDs. See F-01. |
+| Authentication and MFA | Attempted sign-in to the VPN with a valid password and no second factor. | Effective as tested | Access denied in 5 of 5 attempts; MFA prompt enforced. |
+| Logging and activity monitoring | Checked whether the F-01 requests appeared in portal audit logs. | Partially effective | Requests logged with source IP, but not the record accessed. See F-02. |
 
-### United States — sectoral & state-level framework
 
-- Most state breach-notification statutes explicitly include compromised login credentials (username/email + password or security question) as notice-triggering data elements.
-- If the client is a financial institution or handles financial data on one's behalf, the GLBA Safeguards Rule is likely relevant; payment card data separately falls under PCI DSS contractual obligations rather than a statute.
-- If the client is a HIPAA covered entity or business associate, the HIPAA Security Rule and Breach Notification Rule are likely relevant.
-- All 50 states have breach-notification statutes covering PII; depending on the client's footprint and revenue, the CCPA/CPRA (California) may also apply.
+### HIPAA Security Rule (45 CFR Part 164, Subpart C)
 
-> **Possible notification duty.** One or more Critical/High findings in this engagement expose a declared personal-data category. If any of these conditions were found to exist in production (rather than in the tested environment), the client's legal/compliance team should assess whether a reportable incident occurred and, if so, run the applicable notification clock: LGPD requires communication to the ANPD and data subjects within a reasonable time (Art. 48); GDPR requires notification to the supervisory authority within 72 hours of becoming aware, where feasible (Art. 33), plus notice to data subjects for high-risk cases (Art. 34); most US state statutes require notice 'without unreasonable delay', with several states imposing fixed outer-bound deadlines (e.g. 30-45 days).
+Testing duty: 45 CFR 164.308(a)(8) requires periodic technical and nontechnical evaluation. The rule in force does not mention penetration testing by name; a penetration test is one way to support the technical part of that evaluation and does not replace the risk analysis required by 164.308(a)(1)(ii)(A).
 
-*This section identifies potential relevance of data-protection frameworks based on the personal-data categories declared for each finding; it is generated from the engagement's technical findings and is not a legal opinion, a determination that any law was violated, or a substitute for review by qualified counsel in each jurisdiction where the client operates or holds data subjects.*
+Rulemaking status: A proposed rule (90 FR 898, January 6, 2025, RIN 0945-AA22) would require vulnerability scanning at least every six months and penetration testing at least once every 12 months. It is not in force: the federal regulatory agenda lists it as a long-term action with a projected final action of July 2027. This report does not treat it as an obligation.
+
+| Control | Provision | Result | Findings |
+|---|---|---|---|
+| Access control and least privilege | 164.312(a)(1); 164.308(a)(4)(ii)(B) (Addressable) | Ineffective | F-01 |
+| Authentication and MFA | 164.312(d); 164.308(a)(5)(ii)(D) (Addressable) | Effective as tested | - |
+| Session termination | 164.312(a)(2)(iii) (Addressable) | Not tested | - |
+| Encryption at rest | 164.312(a)(2)(iv) (Addressable) | Not tested | - |
+| Encryption in transit | 164.312(e)(1); 164.312(e)(2)(ii) (Addressable) | Not tested | - |
+| Data integrity | 164.312(c)(1); 164.312(c)(2) (Addressable) | Not tested | - |
+| Logging and activity monitoring | 164.312(b); 164.308(a)(1)(ii)(D) (Required) | Partially effective | F-02 |
+| Malicious code protection | 164.308(a)(5)(ii)(B) (Addressable) | Not tested | - |
+| Vulnerability management | 164.308(a)(1)(ii)(B) (Required) | Not tested | - |
+| Incident response | 164.308(a)(6)(ii) (Required) | Not tested | - |
+| Backup and recovery | 164.308(a)(7)(ii)(A) (Required); 164.308(a)(7)(ii)(B) (Required) | Not tested | - |
+
+Source: https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C
+
+
+## 8. Data Exposure and Breach Notification
+
+Findings that expose personal data, and the U.S. regimes they may engage:
+
+- health (F-01): If the client is a HIPAA covered entity or business associate, the Security Rule and the Breach Notification Rule (45 CFR 164.400-414) may apply. Personal health records outside HIPAA may fall under the FTC Health Breach Notification Rule (16 CFR Part 318).
+- pii (F-01): All states, the District of Columbia, Puerto Rico and the Virgin Islands have breach-notification laws. Definitions and deadlines vary by state of residence of the affected individuals.
+
+### Possible notification duty
+
+
+> A Critical or High finding exposes a declared data category. A vulnerability is not by itself a breach, and access by the tester under this engagement's authorization is not evidence of one. The client should check logs for earlier unauthorized access and, if any is found, have counsel assess the following:
+
+- HIPAA (45 CFR 164.400-414): an impermissible use or disclosure of unsecured PHI is presumed to be a breach unless a documented risk assessment shows a low probability of compromise. Individual notice is due without unreasonable delay and no later than 60 calendar days after discovery. Notice to HHS is also required, and to the media when more than 500 residents of a state or jurisdiction are affected.
+- State law: notice duties and deadlines depend on the state of residence of the affected individuals and must be checked state by state.
+
+> These regulatory sections are generated from the technical results and the scope declared for the engagement. They are not a legal opinion, a certification of compliance, or a determination that any law applies or was violated. A tested control working on the tested assets during the engagement window does not establish compliance with the provision it maps to. Regulatory citations were last reviewed on 2026-12-31; confirm current text and applicability with qualified U.S. counsel.

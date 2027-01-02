@@ -10,7 +10,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sample_findings.yam
 
 def test_load_sample_engagement():
     eng = load_engagement(str(SAMPLE))
-    assert eng.client_name == "Acme Corp"
+    assert eng.client_name == "Example Family Clinic (fictional)"
     assert len(eng.findings) == 3
 
 
@@ -65,4 +65,4 @@ def test_data_categories_present_is_union_of_findings():
     cats = eng.data_categories_present()
     assert "pii" in cats
     assert "health" in cats
-    assert "credentials" in cats
+    assert "credentials" not in cats
